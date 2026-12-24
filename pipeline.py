@@ -156,12 +156,12 @@ def classify(name):
 
 
 # ============ 抓取 ============
-def goto(pg, url, wait=1.5):
+def goto(pg, url, wait=2.0):
     try:
         pg.goto(url, timeout=30000, wait_until="load")
     except Exception:
         pass
-    for _ in range(6):
+    for _ in range(8):
         time.sleep(wait)
         try:
             return pg.content()
@@ -261,16 +261,28 @@ def main():
                                     args=["--disable-blink-features=AutomationControlled", "--no-sandbox"])
         ctx = browser.new_context(user_agent=UA, locale="zh-CN")
         pg = ctx.new_page()
-        ips = enumerate_ips(pg)
-        print(f"枚举 {len(ips)} 个 IP", flush=True)
-        for i, ip in enumerate(ips):
-            chans = fetch_channels(ctx, pg, ip["token"], ip["type"])
-            ok = test_reachable(chans) if chans else False
-            if ok:
-                for nm, u in chans:
-                    all_chans.append((nm, u, ip["ip"], ip["type"]))
-            print(f"[{i+1}/{len(ips)}] {ip['ip']} 频道={len(chans)} 可观看={ok}", flush=True)
-            time.sleep(5)
+        # 边枚举边抓：每页 6 个 IP 立即抓频道，token 才新鲜（站点 token 随 IP 轮换会失效）
+        total = 0
+        for t in TYPES:
+            pgno = 1
+            while pgno <= 200:
+                html = goto(pg, f"{BASE}/index.php?t={t}&province=all&limit=6&page={pgno}")
+                if TOO_FREQ in html:
+                    time.sleep(15)
+                    continue
+                rows = parse_index(html)
+                if not rows:
+                    break
+                for r in rows:
+                    chans = fetch_channels(ctx, pg, r["token"], r["type"])
+                    ok = test_reachable(chans) if chans else False
+                    if ok:
+                        for nm, u in chans:
+                            all_chans.append((nm, u, r["ip"], r["type"]))
+                    total += 1
+                    print(f"[{total}] {r['ip']} {r['type']} 频道={len(chans)} 可观看={ok}", flush=True)
+                    time.sleep(4)
+                pgno += 1
         browser.close()
 
     # 分组 + 合并
